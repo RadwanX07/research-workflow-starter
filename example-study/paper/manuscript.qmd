@@ -1,0 +1,173 @@
+---
+title: "Female Education and Under-Five Mortality Across Countries"
+subtitle: "A reproducible cross-sectional analysis of World Bank data"
+author:
+  - name: Radwan Islam
+    affiliations:
+      - name: Department of Statistics, [Your University]
+date: today
+keywords: [child mortality, female education, SDG 3.2, reproducible research]
+format:
+  typst:
+    papersize: a4
+    margin:
+      x: 2.4cm
+      y: 2.4cm
+    fontsize: 11pt
+    section-numbering: "1.1"
+    fig-format: png
+    citeproc: true
+bibliography: references.bib
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+# All numbers come from the targets pipeline; nothing below is typed by hand.
+library(targets)
+store <- here::here("_targets")
+main_effect  <- tar_read(main_effect,  store = store)
+sensitivity  <- tar_read(sensitivity,  store = store)
+steps        <- tar_read(steps,        store = store)
+boot         <- tar_read(boot,         store = store)
+power        <- tar_read(power,        store = store)
+bangladesh   <- tar_read(bangladesh,   store = store)
+descriptives <- tar_read(descriptives, store = store)
+dropped      <- tar_read(dropped,      store = store)
+fig_scatter     <- tar_read(fig_scatter,     store = store)
+fig_sensitivity <- tar_read(fig_sensitivity, store = store)
+
+f1 <- function(x) formatC(x, format = "f", digits = 1, big.mark = ",")
+f0 <- function(x) formatC(x, format = "f", digits = 0, big.mark = ",")
+pct_word <- function(x) if (x < 0) paste0(f1(abs(x)), "% lower") else paste0(f1(x), "% higher")
+ci <- function(lo, hi) paste0(f1(lo), "% to ", f1(hi), "%")
+
+n_main      <- main_effect$n
+n_dropped   <- sum(dropped$dropped)
+raw         <- steps[1, ]
+gdp_step    <- steps[2, ]
+effect_text <- pct_word(main_effect$pct)
+ci_text     <- ci(main_effect$pct_low, main_effect$pct_high)
+main_null   <- main_effect$pct_low < 0 && main_effect$pct_high > 0
+all_null    <- all(sensitivity$pct_low < 0 & sensitivity$pct_high > 0)
+
+result_sentence <- if (main_null) {
+  paste0("After adjustment the estimate was ", f1(main_effect$pct), "% (95% CI ", ci_text,
+         "), and ", if (all_null) "no" else "not every", " pre-specified sensitivity analysis excluded zero.")
+} else {
+  paste0("After adjustment, it was associated with ", effect_text, " mortality (95% CI ", ci_text, ").")
+}
+conclusion_sentence <- if (main_null) {
+  "In a single cross-section, the strong raw association is largely accounted for by national income, water access and region; this design cannot separate their roles, and the result does not rule out an effect of education."
+} else {
+  "Female education carries information about child mortality beyond income and water access, although the design does not identify a causal effect."
+}
+```
+
+---
+abstract: |
+  **Background.** Women's education is a long-studied correlate of child survival. We ask whether the association is still visible across countries today once national income and water access are taken into account. **Methods.** Using the most recent World Bank data (2015–2023) for `r n_main` countries, we regressed log under-five mortality on the female lower-secondary completion rate, adjusting for log GDP per capita, basic drinking-water access and region, with HC3 robust standard errors. Four sensitivity analyses were specified in advance. **Results.** Without adjustment, a 10-percentage-point higher completion rate was associated with `r pct_word(raw$pct)` under-five mortality. `r result_sentence` **Conclusion.** `r conclusion_sentence`
+---
+
+# Introduction
+
+Under-five mortality is one of the most widely used measures of population health and the target of Sustainable Development Goal 3.2. A long line of research links women's education to child survival, from early household studies [@caldwell1979] to global analyses that attribute a large share of the decline in child deaths since 1970 to rising educational attainment of women [@gakidou2010].
+
+Much of the cross-country association could, however, reflect income: richer countries both educate more girls and provide better health care, water and sanitation. We therefore ask a narrow, descriptive question: *across countries today, is female lower-secondary completion associated with under-five mortality after adjusting for national income, access to basic drinking water and region?*
+
+The analysis plan, including four sensitivity analyses, was written before the main model was fitted. The whole analysis, from the raw data to this document, reruns with one command.
+
+# Data and methods
+
+## Data
+
+We used the World Bank World Development Indicators [@worldbank_wdi], downloaded once and frozen for reproducibility. For each country and indicator we took the most recent value between 2015 and 2023. The outcome was under-five mortality per 1,000 live births. The exposure was the female lower-secondary completion rate; gross female secondary enrolment served as an alternative measure. Covariates were GDP per capita (PPP, constant international dollars), the share of the population with at least basic drinking water, and World Bank region. Regional and income-group aggregates were excluded. Both education measures are gross ratios (based on the number of pupils regardless of age, divided by the population of the official age), so they can exceed 100% where many pupils are over-age; this affected `r sum(tar_read(main_data, store = store)$completion > 100)` countries for completion.
+
+Countries missing any main-model variable were excluded (complete-case analysis), leaving `r n_main` countries; `r n_dropped` economies were dropped, mostly for a missing completion rate. @tbl-desc summarises the analysis sample.
+
+```{r}
+#| label: tbl-desc
+#| tbl-cap: "Analysis sample (one observation per country)."
+d <- descriptives
+d[, -1] <- lapply(d[, -1], \(x) ifelse(abs(x) >= 1000, f0(x), f1(x)))
+knitr::kable(d, align = "lrrrrr")
+```
+
+## Statistical analysis
+
+We fitted the linear model
+
+$$
+\log(\text{U5MR}_i) = \beta_0 + \beta_1 \tfrac{\text{completion}_i}{10} + \beta_2 \log(\text{GDPpc}_i) + \beta_3 \text{water}_i + \gamma_{r(i)} + \varepsilon_i ,
+$$
+
+where $\gamma_{r(i)}$ is a region effect. We report $100\,(e^{\beta_1}-1)$, the percentage difference in under-five mortality per 10-percentage-point higher completion, with 95% confidence intervals from HC3 heteroskedasticity-robust standard errors [@mackinnon1985; @zeileis2004].
+
+The four pre-specified sensitivity analyses were: (1) secondary enrolment instead of completion; (2) no region adjustment; (3) excluding high-income countries; (4) a percentile bootstrap with `r f0(boot$reps)` country resamples. With `r power$n` countries and `r power$predictors` predictors, the model had `r f0(100 * power$power)`% power to detect a small partial effect (Cohen's $f^2 = 0.05$) at $\alpha = 0.05$.
+
+**Deviation from the plan.** Only one North American country (the United States) had complete data, so its region indicator fitted it exactly and its robust standard error was undefined. We merged North America with Europe and Central Asia. This was decided after seeing the data and is recorded in the project's research log.
+
+Analyses used R [@rcore2026] with the tidyverse [@wickham2019]; the pipeline was managed with targets [@landau2021] and this document was rendered with Quarto.
+
+# Results
+
+Under-five mortality falls steeply as female completion rises (@fig-scatter): without adjustment, a 10-point higher completion rate was associated with `r pct_word(raw$pct)` mortality (95% CI `r ci(raw$pct_low, raw$pct_high)`).
+
+![Female lower-secondary completion and under-five mortality, one point per country (most recent year, 2015–2023). Line: unadjusted linear fit on the log scale. Bangladesh is circled.](figures/fig-scatter.png){#fig-scatter width=100%}
+
+In the adjusted main model the estimate was `r f1(main_effect$pct)`% (95% CI `r ci_text`). @tbl-steps shows where the association goes: most of it disappears once national income is added, and the rest once water access and region are added. Income, water and completion are strongly correlated across countries, so a single cross-section has little information to separate them. This stepwise comparison was not pre-specified and is descriptive.
+
+```{r}
+#| label: tbl-steps
+#| tbl-cap: "Exploratory: the education estimate as covariates are added (% difference in under-five mortality per 10-point higher completion, HC3 robust 95% CI)."
+knitr::kable(data.frame(
+  Model = steps$analysis,
+  `Difference (%)` = f1(steps$pct),
+  `95% CI` = paste0(f1(steps$pct_low), " to ", f1(steps$pct_high)),
+  check.names = FALSE), align = "lrr")
+```
+
+@tbl-sens and @fig-sens show the pre-specified sensitivity analyses. The point estimates ranged from `r f1(min(sensitivity$pct))`% to `r f1(max(sensitivity$pct))`%, `r if (all_null) "and every confidence interval included zero" else "and not every confidence interval included zero"`; the bootstrap interval for the main model was `r ci(boot$pct_low, boot$pct_high)`.
+
+```{r}
+#| label: tbl-sens
+#| tbl-cap: "Main and pre-specified sensitivity analyses (% difference in under-five mortality per 10-point higher female education, HC3 robust 95% CI)."
+s <- sensitivity
+tab <- data.frame(
+  Analysis = s$analysis,
+  Countries = s$n,
+  `Difference (%)` = f1(s$pct),
+  `95% CI` = paste0(f1(s$pct_low), " to ", f1(s$pct_high)),
+  check.names = FALSE
+)
+tab <- rbind(tab, data.frame(Analysis = "Main model, bootstrap CI", Countries = s$n[1],
+  `Difference (%)` = f1(s$pct[1]), `95% CI` = paste0(f1(boot$pct_low), " to ", f1(boot$pct_high)),
+  check.names = FALSE))
+knitr::kable(tab, align = "lrrr")
+```
+
+![Main estimate and pre-specified sensitivity analyses. Points: estimates; bars: 95% confidence intervals; dashed line: no association.](figures/fig-sensitivity.png){#fig-sens width=100%}
+
+**Exploratory: Bangladesh.** Bangladesh's under-five mortality (`r f1(bangladesh$observed)` per 1,000) was `r f0(abs(bangladesh$pct_diff))`% `r if (bangladesh$pct_diff < 0) "below" else "above"` the main model's prediction (`r f1(bangladesh$predicted)`), given its high completion rate (`r f1(bangladesh$completion)`%), near-universal basic water access (`r f1(bangladesh$water)`%) and income. This comparison was not planned in advance and is descriptive only.
+
+# Discussion
+
+In a cross-section of `r n_main` countries, female lower-secondary completion was strongly associated with lower under-five mortality before adjustment, but `r if (main_null) "not after adjusting for national income, water access and region" else "the association remained after adjustment"`. `r if (main_null) "Most of the raw association was absorbed by income alone." else ""`
+
+This does not contradict earlier work. Gakidou et al. [-@gakidou2010] used changes within countries over four decades, which separates education from income far better than one snapshot can. In a single cross-section, education, income and infrastructure rise together, so their contributions are hard to distinguish, and controlling for income may also remove part of any education effect that works through income.
+
+The study has further limits. It is observational, so no estimate here is causal. Country averages hide inequality within countries, and the indicators come from different years within 2015–2023. Complete-case analysis dropped `r n_dropped` economies, which may not be missing at random. Bangladesh's higher-than-predicted mortality, despite high completion and water access, suggests that factors outside this model, such as neonatal care, matter.
+
+A natural next step is a panel analysis of the same countries over several decades with country fixed effects, which compares each country with itself over time.
+
+# Data and code availability {.unnumbered}
+
+All data are public (World Bank, CC BY 4.0). The raw data snapshot, analysis code and this manuscript source are available at <https://github.com/RadwanX07/research-workflow-starter>. The full analysis reruns with `targets::tar_make()`.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

@@ -1,0 +1,5 @@
+# VS Code extensions installed by setup.sh (one per line)
+James-Yu.latex-workshop
+myriad-dreamin.tinymist
+quarto.quarto
+REditorSupport.r

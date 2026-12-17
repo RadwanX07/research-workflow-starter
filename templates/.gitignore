@@ -1,0 +1,14 @@
+# targets cache (rebuilt by tar_make)
+_targets/
+# Quarto/knitr by-products
+paper/*_files/
+paper/*.typ
+paper/.quarto/
+.quarto/
+# R session files
+.Rhistory
+.RData
+.Rproj.user/
+# renv library (renv.lock is committed instead)
+renv/library/
+renv/staging/

@@ -1,0 +1,47 @@
+---
+title: "Title"
+author:
+  - name: Your Name
+    affiliations:
+      - name: Department, University
+date: today
+abstract: |
+  Background. Methods. Results. Conclusion.
+format:
+  typst:
+    papersize: a4
+    margin: {x: 2.4cm, y: 2.4cm}
+    fontsize: 11pt
+    section-numbering: "1.1"
+  # For a journal that wants LaTeX, add:  pdf: {documentclass: article}
+bibliography: references.bib
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+library(targets)
+store <- here::here("_targets")
+fit      <- tar_read(fit, store = store)
+fig_main <- tar_read(fig_main, store = store)
+```
+
+# Introduction
+
+Cite with [@key] or @key. Numbers come from code, e.g. n = `r stats::nobs(fit)`.
+
+# Methods
+
+# Results
+
+![Caption that explains the figure on its own.](figures/fig-main.png){#fig-main width=100%}
+
+# Discussion
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
